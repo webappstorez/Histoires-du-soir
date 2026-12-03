@@ -178,6 +178,12 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
     <p class="note">La clé reste enregistrée uniquement sur cet appareil.</p>
   </div>
   <div class="card">
+    <h2>Prononciation des prénoms</h2>
+    <label for="pron">Un mot par ligne : mot écrit = façon de le dire</label>
+    <textarea id="pron" style="min-height:120px" placeholder="Zacharie = Zakarie"></textarea>
+    <p class="note">Si la voix prononce mal un prénom, écris-le comme il se prononce (Shaïne = Chaïne), ou donne sa prononciation exacte entre barres obliques (Zacharie = /zakaʁi/). Le texte de l'histoire ne change pas, seule la voix s'adapte.</p>
+  </div>
+  <div class="card">
     <h2>Obtenir une clé gratuite</h2>
     <ol>
       <li>Crée un compte gratuit sur portal.azure.com.</li>
@@ -383,9 +389,22 @@ $("ktest").addEventListener("click", async () => {
 });
 const xml = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 function chunks(list, max) { const out = []; let cur = []; let len = 0; for (const s of list) { if (len + s.length > max && cur.length) { out.push(cur); cur = []; len = 0; } cur.push(s); len += s.length; } if (cur.length) out.push(cur); return out; }
+const DEFAULT_PRON = "Zacharie = /zakaʁi/\nZakarie = /zakaʁi/";
+function pronRules() {
+  return ls.get("pron", DEFAULT_PRON).split("\n").map(l => l.split("=")).filter(p => p.length === 2 && p[0].trim() && p[1].trim())
+    .map(([w, a]) => {
+      a = a.trim(); const ipa = /^\/.+\/$/.test(a);
+      return { re: new RegExp("(?<![\\p{L}\\p{N}])" + xml(w.trim()).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\p{L}\\p{N}])", "giu"), ipa, alias: xml(ipa ? a.slice(1, -1) : a) };
+    });
+}
+function applyPron(s, rules) {
+  let o = xml(s);
+  for (const r of rules) o = o.replace(r.re, m => r.ipa ? `<phoneme alphabet="ipa" ph="${r.alias}">${m}</phoneme>` : `<sub alias="${r.alias}">${m}</sub>`);
+  return o;
+}
 function ssml(sents) {
-  const rate = +$("rate").value;
-  return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="fr-FR"><voice name="${$("voice").value}"><prosody rate="${rate}%" pitch="-3%">${sents.map(xml).join('<break time="700ms"/>')}</prosody></voice></speak>`;
+  const rate = +$("rate").value, rules = pronRules();
+  return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="fr-FR"><voice name="${$("voice").value}"><lang xml:lang="fr-FR"><prosody rate="${rate}%" pitch="-3%">${sents.map(s => applyPron(s, rules)).join('<break time="700ms"/>')}</prosody></lang></voice></speak>`;
 }
 function parseWav(ab) {
   const dv = new DataView(ab); let p = 12;
@@ -647,6 +666,8 @@ if ("mediaSession" in navigator) {
 setInterval(() => { if (mode === "timer" && deadline && !P.paused) updMode(); }, 1000);
 
 /* ---------- Démarrage ---------- */
+$("pron").value = ls.get("pron", DEFAULT_PRON);
+$("pron").addEventListener("input", () => ls.set("pron", $("pron").value));
 renderMusic(); showVals(); updDur(); renderModes(); showView(ls.get("view", "creer")); loadLib().then(() => updBar());
 }
 </script>
