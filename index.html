@@ -68,8 +68,9 @@ li.trk.cur{border-color:var(--accent);background:light-dark(#f1ecff,#272b5c)}
 .pl-ctl button{width:52px;height:52px;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--ink);font-size:20px;cursor:pointer}
 .pl-ctl .main{width:60px;height:60px;background:var(--accent);color:var(--on);border:0;font-size:24px}
 .pl-mode{color:var(--mute);font-size:13px;text-align:center;min-height:1.3em}
-.prog{height:4px;border-radius:9px;background:var(--line);overflow:hidden}
-.prog i{display:block;height:100%;width:0;background:var(--accent)}
+#seek{width:100%;height:32px;accent-color:var(--accent);margin:0}
+.pl-ctl .skip{font-size:13px;font-weight:700;font-family:Nunito,sans-serif}
+@media(max-width:380px){.pl-ctl{gap:6px}.pl-ctl button{width:48px;height:48px}}
 ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
 </style>
 </head>
@@ -198,11 +199,13 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
 
 <div class="player">
   <div class="pl-top"><span class="pl-title" id="plTitle">Aucune histoire en cours</span><span class="pl-time" id="plTime"></span></div>
-  <div class="prog"><i id="plProg"></i></div>
+  <input id="seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Position dans l'histoire">
   <div class="pl-ctl">
+    <button id="back" class="skip" aria-label="Reculer de 15 secondes">−15 s</button>
     <button id="prev" aria-label="Précédente">⏮</button>
     <button id="pp" class="main" aria-label="Lecture">▶</button>
     <button id="next" aria-label="Suivante">⏭</button>
+    <button id="fwd" class="skip" aria-label="Avancer de 15 secondes">+15 s</button>
   </div>
   <div class="pl-mode" id="plMode"></div>
 </div>
@@ -325,9 +328,9 @@ function stopPreview() { if (previewSrc) { try { previewSrc.stop(); } catch (e) 
 
 /* ---------- Formulaire Créer ---------- */
 let music = ls.get("music", "spa");
-const VOICES = [["fr-FR-VivienneMultilingualNeural","Vivienne multilingue · chaleureuse (par défaut)"],["fr-FR-DeniseNeural","Denise · douce et posée"],["fr-FR-EloiseNeural","Éloïse · voix plus jeune"],["fr-FR-BrigitteNeural","Brigitte"],["fr-FR-CelesteNeural","Céleste"],["fr-FR-CoralieNeural","Coralie"],["fr-FR-JacquelineNeural","Jacqueline"],["fr-FR-JosephineNeural","Joséphine"],["fr-FR-YvetteNeural","Yvette"]];
+const VOICES = [["fr-FR-VivienneMultilingualNeural","Vivienne multilingue"],["fr-FR-DeniseNeural","Denise · douce et posée"],["fr-FR-JosephineNeural","Joséphine"],["fr-FR-YvetteNeural","Yvette"]];
 $("voice").innerHTML = VOICES.map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join("");
-$("voice").value = ls.get("voice", VOICES[0][0]);
+$("voice").value = VOICES.some(v => v[0] === ls.get("voice", "")) ? ls.get("voice", "") : VOICES[0][0];
 $("rate").value = ls.get("rate", -15);
 $("mvol").value = ls.get("mvol", .35);
 $("title").value = ls.get("draftTitle", "");
@@ -625,8 +628,14 @@ function nextTrack(auto) {
   playAt(0);
 }
 P.addEventListener("ended", () => nextTrack(true));
+let seeking = false;
+function skip(sec) { if (cur < 0 || !P.duration) return; P.currentTime = Math.max(0, Math.min(P.duration - .5, P.currentTime + sec)); }
+$("seek").addEventListener("input", () => { if (!P.duration) return; seeking = true; $("plTime").textContent = fmt($("seek").value / 1000 * P.duration) + " / " + fmt(P.duration); });
+$("seek").addEventListener("change", () => { if (P.duration) P.currentTime = $("seek").value / 1000 * P.duration; seeking = false; });
+$("back").addEventListener("click", () => skip(-15));
+$("fwd").addEventListener("click", () => skip(15));
 P.addEventListener("timeupdate", () => {
-  if (P.duration) { $("plProg").style.width = (P.currentTime / P.duration * 100) + "%"; $("plTime").textContent = fmt(P.currentTime) + " / " + fmt(P.duration); }
+  if (P.duration && !seeking) { $("seek").value = Math.round(P.currentTime / P.duration * 1000); $("plTime").textContent = fmt(P.currentTime) + " / " + fmt(P.duration); }
   if (mode === "timer" && deadline && Date.now() >= deadline && !$("finish").checked) stopAll("Minuteur terminé. Bonne nuit !");
   else if (mode === "timer" && deadline) updMode();
 });
@@ -648,7 +657,7 @@ function updMode(msg) {
 function updBar(msg) {
   $("pp").textContent = P.paused ? "▶" : "❚❚"; $("pp").setAttribute("aria-label", P.paused ? "Lecture" : "Pause");
   $("plTitle").textContent = cur >= 0 && lib[cur] ? lib[cur].name : (lib.length ? "Prêt : " + lib.length + " histoire" + (lib.length > 1 ? "s" : "") : "Aucune histoire en cours");
-  if (cur < 0) { $("plTime").textContent = ""; $("plProg").style.width = "0"; }
+  if (cur < 0) { $("plTime").textContent = ""; $("seek").value = 0; }
   updMode(msg);
 }
 $("pp").addEventListener("click", () => {
@@ -662,6 +671,8 @@ if ("mediaSession" in navigator) {
   const ms = navigator.mediaSession, h = (a, f) => { try { ms.setActionHandler(a, f); } catch (e) {} };
   h("play", () => P.play()); h("pause", () => P.pause());
   h("nexttrack", () => nextTrack(false)); h("previoustrack", () => playAt(Math.max(0, cur - 1)));
+  h("seekbackward", d => skip(-((d && d.seekOffset) || 15))); h("seekforward", d => skip((d && d.seekOffset) || 15));
+  h("seekto", d => { if (d && P.duration) P.currentTime = Math.min(P.duration, d.seekTime); });
 }
 setInterval(() => { if (mode === "timer" && deadline && !P.paused) updMode(); }, 1000);
 
