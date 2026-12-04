@@ -82,7 +82,7 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
 </head>
 <body>
 <header class="sky">
-  <div class="ver" id="ver">Version du 04/12/2026 à 18:15</div>
+  <div class="ver" id="ver">Version du 04/12/2026 à 18:20</div>
   <div class="moon" aria-hidden="true"></div>
   <h1>Histoires du soir</h1>
   <p>Crée une histoire audio, puis écoute ta playlist en boucle.</p>
@@ -684,6 +684,10 @@ async function msHandleRedirect() {
   }
   catch (e) { odStatus("Connexion impossible : " + e.message); }
 }
+async function copyBridge() {
+  await token();
+  await navigator.clipboard.writeText("HDS1:" + ls.get("msrt", ""));
+}
 $("bcopy").addEventListener("click", async () => {
   try {
     await token();
@@ -799,7 +803,8 @@ function renderOd() {
   const on = odOn();
   $("od").innerHTML = on
     ? `<p><b>Connecté à OneDrive.</b> Tes histoires sont dans le dossier OneDrive › Applications › Histoires du soir, disponibles sur tous tes appareils.</p>
-       <div class="actions"><button class="btn sec" id="odRefresh">Actualiser</button><button class="btn sec" id="odOut">Se déconnecter</button></div>`
+       <div class="actions"><button class="btn sec" id="odRefresh">Actualiser</button><button class="btn sec" id="odOut">Se déconnecter</button></div>
+       ${isPWA() ? "" : `<div class="actions"><button class="btn sec" id="odCopy">Copier le code pour l'appli de l'écran d'accueil</button></div>`}`
     : isPWA()
     ? `<p>Connecte OneDrive pour retrouver tes histoires sur tous tes appareils. Depuis l'écran d'accueil, la connexion se fait en deux temps : connecte-toi dans la fenêtre qui s'ouvre, copie le code, puis colle-le ici.</p>
        <div class="actions"><button class="btn" id="odIn">1. Se connecter à OneDrive</button><button class="btn sec" id="odPaste">2. Coller le code de connexion</button></div>
@@ -821,6 +826,7 @@ $("od").addEventListener("click", e => {
     else { box.style.display = ""; box.focus(); }
   }
   if (b.id === "odRefresh") loadLib();
+  if (b.id === "odCopy") copyBridge().then(() => odStatus("✓ Code copié. Ouvre l'appli depuis l'écran d'accueil, va dans Ma playlist et touche « 2. Coller le code de connexion »."), () => odStatus("Copie impossible : reconnecte-toi à OneDrive et réessaie."));
   if (b.id === "odOut") {
     if (!confirm("Se déconnecter de OneDrive sur cet appareil ? Tes histoires restent dans OneDrive.")) return;
     ls.set("msrt", ""); msTok = null;
