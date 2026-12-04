@@ -73,6 +73,8 @@ li.trk.cur{border-color:var(--accent);background:light-dark(#f1ecff,#272b5c)}
 .pl-ctl .skip{font-size:13px;font-weight:700;font-family:Nunito,sans-serif}
 @media(max-width:380px){.pl-ctl{gap:6px}.pl-ctl button{width:48px;height:48px}}
 ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
+.bridge{position:fixed;inset:0;z-index:50;background:rgba(10,12,36,.85);display:grid;place-items:center;padding:20px}
+.bridge .card{max-width:460px;width:100%}
 .odbox{border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:10px}
 .odbox p{margin:0}
 .odbox .actions .btn{flex:1 1 140px;min-height:44px}
@@ -80,7 +82,7 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
 </head>
 <body>
 <header class="sky">
-  <div class="ver" id="ver">Version du 04/12/2026 à 14:00</div>
+  <div class="ver" id="ver">Version du 04/12/2026 à 18:15</div>
   <div class="moon" aria-hidden="true"></div>
   <h1>Histoires du soir</h1>
   <p>Crée une histoire audio, puis écoute ta playlist en boucle.</p>
@@ -239,6 +241,19 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
   <div class="pl-mode" id="plMode"></div>
 </div>
 <audio id="player" playsinline preload="auto"></audio>
+<div class="bridge" id="bridge" hidden>
+  <div class="card">
+    <h2>Connexion réussie</h2>
+    <p>Pour finir, transfère la connexion vers l'appli de ton écran d'accueil :</p>
+    <ol>
+      <li>Touche <b>Copier le code</b> ci-dessous.</li>
+      <li>Ferme cette fenêtre (bouton <b>OK</b> ou <b>Terminé</b> en haut).</li>
+      <li>Dans l'appli, touche <b>Coller le code de connexion</b>.</li>
+    </ol>
+    <div class="actions" style="margin-top:12px"><button class="btn" id="bcopy">Copier le code</button></div>
+    <p class="status" id="bstatus"></p>
+  </div>
+</div>
 
 <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 <script>
@@ -653,16 +668,35 @@ async function msTokenReq(params) {
   if (j.refresh_token) ls.set("msrt", j.refresh_token);
   return msTok.at;
 }
+const isPWA = () => window.navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
 async function msHandleRedirect() {
   const q = new URLSearchParams(location.search), code = q.get("code"), err = q.get("error");
+  if (q.get("pwalogin") === "1") { history.replaceState(null, "", location.pathname); ls.set("bridge", true); await msLogin(); return; }
   if (!code && !err) return;
   history.replaceState(null, "", location.pathname);
   const p = ls.get("pkce", null); ls.set("pkce", null);
   showView("playlist");
   if (err) { odStatus("Connexion annulée : " + (q.get("error_description") || err).split(/\r?\n/)[0]); return; }
   if (!p || q.get("state") !== p.st) { odStatus("Connexion interrompue, réessaie."); return; }
-  try { await msTokenReq({ grant_type: "authorization_code", code, redirect_uri: MS_REDIRECT, code_verifier: p.v }); odStatus("Connecté à OneDrive."); }
+  try {
+    await msTokenReq({ grant_type: "authorization_code", code, redirect_uri: MS_REDIRECT, code_verifier: p.v }); odStatus("Connecté à OneDrive.");
+    if (ls.get("bridge", false)) { ls.set("bridge", false); $("bridge").hidden = false; }
+  }
   catch (e) { odStatus("Connexion impossible : " + e.message); }
+}
+$("bcopy").addEventListener("click", async () => {
+  try {
+    await token();
+    await navigator.clipboard.writeText("HDS1:" + ls.get("msrt", ""));
+    $("bstatus").textContent = "✓ Code copié. Ferme cette fenêtre et touche « Coller le code de connexion » dans l'appli.";
+  } catch (e) { $("bstatus").textContent = "Copie impossible : reconnecte-toi et réessaie."; }
+});
+async function pasteBridge(txt) {
+  const t = (txt || "").trim(), rt = t.startsWith("HDS1:") ? t.slice(5) : "";
+  if (!rt) { odStatus("Code de connexion introuvable. Refais « Se connecter à OneDrive » puis « Copier le code »."); return; }
+  odStatus("Connexion en cours…");
+  try { await msTokenReq({ grant_type: "refresh_token", refresh_token: rt }); odStatus("Connecté à OneDrive."); try { await navigator.clipboard.writeText(""); } catch (e) {} loadLib(); }
+  catch (e) { odStatus("Code expiré ou invalide : recommence la connexion."); }
 }
 async function token() {
   if (msTok && Date.now() < msTok.exp) return msTok.at;
@@ -766,13 +800,26 @@ function renderOd() {
   $("od").innerHTML = on
     ? `<p><b>Connecté à OneDrive.</b> Tes histoires sont dans le dossier OneDrive › Applications › Histoires du soir, disponibles sur tous tes appareils.</p>
        <div class="actions"><button class="btn sec" id="odRefresh">Actualiser</button><button class="btn sec" id="odOut">Se déconnecter</button></div>`
+    : isPWA()
+    ? `<p>Connecte OneDrive pour retrouver tes histoires sur tous tes appareils. Depuis l'écran d'accueil, la connexion se fait en deux temps : connecte-toi dans la fenêtre qui s'ouvre, copie le code, puis colle-le ici.</p>
+       <div class="actions"><button class="btn" id="odIn">1. Se connecter à OneDrive</button><button class="btn sec" id="odPaste">2. Coller le code de connexion</button></div>
+       <input id="odCode" type="text" placeholder="Ou colle le code ici à la main" autocomplete="off" style="display:none">`
     : `<p>Connecte OneDrive pour retrouver tes histoires sur tous tes appareils, sans les stocker sur le téléphone.</p>
        <div class="actions"><button class="btn" id="odIn">Se connecter à OneDrive</button></div>`;
   $("filesLbl").textContent = on ? "+ Envoyer des MP3 vers OneDrive" : "+ Ajouter des MP3 de l'appareil";
 }
 $("od").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
-  if (b.id === "odIn") msLogin();
+  if (b.id === "odIn") {
+    if (isPWA()) { window.open(MS_REDIRECT + "?pwalogin=1", "_blank"); odStatus("Connecte-toi dans la fenêtre qui s'est ouverte, touche « Copier le code », puis reviens ici et touche « 2. Coller le code de connexion »."); }
+    else msLogin();
+  }
+  if (b.id === "odPaste") {
+    const box = $("odCode");
+    if (box.style.display !== "none" && box.value.trim()) { pasteBridge(box.value); return; }
+    if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then(pasteBridge).catch(() => { box.style.display = ""; box.focus(); odStatus("Colle le code dans le champ ci-dessous, puis touche à nouveau « 2. Coller le code de connexion »."); });
+    else { box.style.display = ""; box.focus(); }
+  }
   if (b.id === "odRefresh") loadLib();
   if (b.id === "odOut") {
     if (!confirm("Se déconnecter de OneDrive sur cet appareil ? Tes histoires restent dans OneDrive.")) return;
