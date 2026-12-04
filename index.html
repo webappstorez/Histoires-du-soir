@@ -20,6 +20,7 @@ h1,h2{font-family:Fraunces,Georgia,serif;font-weight:600;line-height:1.1;margin:
 h1{font-size:clamp(26px,6vw,36px)}h2{font-size:19px;margin-bottom:10px}
 .sky{background:linear-gradient(#0c0e26,#1b1f4d 75%,#262a63);color:#ecebf8;padding:calc(18px + env(safe-area-inset-top)) max(5vw,16px) 14px;position:relative;overflow:hidden}
 .sky .moon{position:absolute;right:max(5vw,16px);top:calc(14px + env(safe-area-inset-top));width:46px;height:46px;border-radius:50%;box-shadow:-10px 6px 0 0 #f6ecc9;transform:rotate(-20deg)}
+.ver{font-size:11px;line-height:1.2;color:#9d9cc8;margin:-6px 0 8px;letter-spacing:.01em}
 .sky p{margin:4px 0 14px;color:#b9b8dd;font-size:15px}
 nav{display:flex;gap:6px;flex-wrap:wrap}
 nav button{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid #3a3f8a;background:transparent;color:#ecebf8;font:700 15px Nunito,sans-serif;cursor:pointer}
@@ -79,6 +80,7 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
 </head>
 <body>
 <header class="sky">
+  <div class="ver" id="ver">Version du 04/12/2026 à 13:57</div>
   <div class="moon" aria-hidden="true"></div>
   <h1>Histoires du soir</h1>
   <p>Crée une histoire audio, puis écoute ta playlist en boucle.</p>
