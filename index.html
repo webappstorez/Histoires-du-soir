@@ -82,7 +82,7 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
 </head>
 <body>
 <header class="sky">
-  <div class="ver" id="ver">Version du 04/12/2026 à 18:20</div>
+  <div class="ver" id="ver">Version du 04/12/2026 à 18:30</div>
   <div class="moon" aria-hidden="true"></div>
   <h1>Histoires du soir</h1>
   <p>Crée une histoire audio, puis écoute ta playlist en boucle.</p>
@@ -685,13 +685,13 @@ async function msHandleRedirect() {
   catch (e) { odStatus("Connexion impossible : " + e.message); }
 }
 async function copyBridge() {
-  await token();
+  const rt = ls.get("msrt", ""); if (!rt) throw new Error("login");
+  await msTokenReq({ grant_type: "refresh_token", refresh_token: rt });
   await navigator.clipboard.writeText("HDS1:" + ls.get("msrt", ""));
 }
 $("bcopy").addEventListener("click", async () => {
   try {
-    await token();
-    await navigator.clipboard.writeText("HDS1:" + ls.get("msrt", ""));
+    await copyBridge();
     $("bstatus").textContent = "✓ Code copié. Ferme cette fenêtre et touche « Coller le code de connexion » dans l'appli.";
   } catch (e) { $("bstatus").textContent = "Copie impossible : reconnecte-toi et réessaie."; }
 });
@@ -700,7 +700,7 @@ async function pasteBridge(txt) {
   if (!rt) { odStatus("Code de connexion introuvable. Refais « Se connecter à OneDrive » puis « Copier le code »."); return; }
   odStatus("Connexion en cours…");
   try { await msTokenReq({ grant_type: "refresh_token", refresh_token: rt }); odStatus("Connecté à OneDrive."); try { await navigator.clipboard.writeText(""); } catch (e) {} loadLib(); }
-  catch (e) { odStatus("Code expiré ou invalide : recommence la connexion."); }
+  catch (e) { odStatus("Code refusé par Microsoft : " + e.message + " — recopie un code tout neuf et colle-le tout de suite."); }
 }
 async function token() {
   if (msTok && Date.now() < msTok.exp) return msTok.at;
@@ -826,7 +826,7 @@ $("od").addEventListener("click", e => {
     else { box.style.display = ""; box.focus(); }
   }
   if (b.id === "odRefresh") loadLib();
-  if (b.id === "odCopy") copyBridge().then(() => odStatus("✓ Code copié. Ouvre l'appli depuis l'écran d'accueil, va dans Ma playlist et touche « 2. Coller le code de connexion »."), () => odStatus("Copie impossible : reconnecte-toi à OneDrive et réessaie."));
+  if (b.id === "odCopy") copyBridge().then(() => odStatus("✓ Code copié. Ouvre l'appli depuis l'écran d'accueil, va dans Ma playlist et touche « 2. Coller le code de connexion »."), e => odStatus("Copie impossible (" + (e.message === "login" ? "session expirée" : e.message) + ") : touche Se déconnecter puis reconnecte-toi, et réessaie."));
   if (b.id === "odOut") {
     if (!confirm("Se déconnecter de OneDrive sur cet appareil ? Tes histoires restent dans OneDrive.")) return;
     ls.set("msrt", ""); msTok = null;
