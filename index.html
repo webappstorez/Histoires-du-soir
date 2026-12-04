@@ -181,7 +181,7 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
     </select>
     <div class="actions" style="margin-top:12px"><button class="btn sec" id="ktest">Tester la connexion</button></div>
     <p class="status" id="kstatus"></p>
-    <p class="note">La clé reste enregistrée uniquement sur cet appareil.</p>
+    <p class="note">La clé est enregistrée sur cet appareil. Si OneDrive est connecté (Ma playlist), elle est aussi sauvegardée dans ton OneDrive privé et récupérée automatiquement sur tes autres appareils.</p>
     <div class="actions" style="margin-top:10px"><button class="btn sec" id="kforget">Oublier la clé sur cet appareil</button></div>
   </div>
 
@@ -695,6 +695,46 @@ async function cloudUrl(t) {
   if (!t.url) throw new Error("fichier introuvable sur OneDrive");
   return t.url;
 }
+/* ---------- Clé Azure synchronisée via OneDrive ---------- */
+const CFG = "reglages.json";
+async function odLoadKey() {
+  let it;
+  try { it = await graph("/me/drive/special/approot:/" + CFG); } catch (e) { if (/404/.test(e.message)) return null; throw e; }
+  const u = it["@microsoft.graph.downloadUrl"]; if (!u) return null;
+  const r = await fetch(u, { cache: "no-store" }); if (!r.ok) return null;
+  const j = await r.json().catch(() => null); return j && j.key ? j : null;
+}
+async function odSaveKey() {
+  const { key, region } = cfg(); if (!key || !odOn()) return false;
+  await graph("/me/drive/special/approot:/" + CFG + ":/content", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, region, maj: new Date().toISOString() }) });
+  return true;
+}
+function applyKey(key, region) {
+  ls.set("key", key); ls.set("region", region || "francecentral");
+  $("key").value = key; $("region").value = region || "francecentral";
+}
+async function odSyncKey() {
+  if (!odOn()) return;
+  try {
+    const remote = await odLoadKey(), { key, region } = cfg();
+    if (remote && (remote.key !== key || (remote.region || "francecentral") !== region)) {
+      applyKey(remote.key, remote.region);
+      $("kstatus").textContent = "Clé Azure récupérée automatiquement depuis OneDrive.";
+      if (!key) status("Clé Azure récupérée depuis OneDrive : tu peux créer des histoires.");
+      checkKeyFile();
+    } else if (!remote && key) {
+      await odSaveKey(); $("kstatus").textContent = "Clé Azure sauvegardée dans ton OneDrive.";
+    }
+  } catch (e) {}
+}
+let keySaveTimer = null;
+function queueKeySave() {
+  if (!odOn()) return; clearTimeout(keySaveTimer);
+  keySaveTimer = setTimeout(() => odSaveKey().then(ok => { if (ok) $("kstatus").textContent = "Clé Azure sauvegardée dans ton OneDrive."; }).catch(() => { $("kstatus").textContent = "Sauvegarde de la clé dans OneDrive impossible pour l'instant."; }), 1500);
+}
+$("key").addEventListener("input", queueKeySave);
+$("region").addEventListener("change", queueKeySave);
+
 function renderOd() {
   const on = odOn();
   $("od").innerHTML = on
@@ -723,7 +763,7 @@ async function loadLib() {
   try { local = (await store("readonly", s => s.getAll()) || []).map(t => ({ ...t, src: "local" })); } catch (e) {}
   if (odOn()) {
     odStatus("Chargement des histoires OneDrive…");
-    try { cloud = await odList(); odStatus(""); }
+    try { cloud = await odList(); odStatus(""); odSyncKey(); }
     catch (e) { odStatus(e.message === "login" ? "Session OneDrive expirée : touche « Se connecter à OneDrive »." : "OneDrive indisponible pour l'instant (" + e.message + ")."); }
   }
   const ord = ls.get("ordre", []), all = cloud.concat(local), curId = lib[cur] && lib[cur].id;
