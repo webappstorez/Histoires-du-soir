@@ -80,7 +80,7 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
 </head>
 <body>
 <header class="sky">
-  <div class="ver" id="ver">Version du 04/12/2026 à 13:57</div>
+  <div class="ver" id="ver">Version du 04/12/2026 à 14:00</div>
   <div class="moon" aria-hidden="true"></div>
   <h1>Histoires du soir</h1>
   <p>Crée une histoire audio, puis écoute ta playlist en boucle.</p>
@@ -184,6 +184,11 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
     <div class="actions" style="margin-top:12px"><button class="btn sec" id="ktest">Tester la connexion</button></div>
     <p class="status" id="kstatus"></p>
     <p class="note">La clé est enregistrée sur cet appareil. Si OneDrive est connecté (Ma playlist), elle est aussi sauvegardée dans ton OneDrive privé et récupérée automatiquement sur tes autres appareils.</p>
+    <div class="actions" style="margin-top:10px">
+      <button class="btn sec" id="kup">Envoyer la clé sur OneDrive</button>
+      <button class="btn sec" id="kdown">Récupérer la clé depuis OneDrive</button>
+    </div>
+    <p class="status" id="odkstatus"></p>
     <div class="actions" style="margin-top:10px"><button class="btn sec" id="kforget">Oublier la clé sur cet appareil</button></div>
   </div>
 
@@ -734,6 +739,25 @@ function queueKeySave() {
   if (!odOn()) return; clearTimeout(keySaveTimer);
   keySaveTimer = setTimeout(() => odSaveKey().then(ok => { if (ok) $("kstatus").textContent = "Clé Azure sauvegardée dans ton OneDrive."; }).catch(() => { $("kstatus").textContent = "Sauvegarde de la clé dans OneDrive impossible pour l'instant."; }), 1500);
 }
+const odkMsg = (m, err) => { $("odkstatus").textContent = m; $("odkstatus").classList.toggle("err", !!err); };
+const odErr = e => e.message === "login" ? "Connexion OneDrive expirée : va dans Ma playlist › Se connecter à OneDrive." : "Erreur OneDrive : " + e.message + ".";
+$("kup").addEventListener("click", async () => {
+  if (!odOn()) { odkMsg("OneDrive n'est pas connecté : va dans Ma playlist › Se connecter à OneDrive.", true); return; }
+  if (!cfg().key) { odkMsg("Aucune clé sur cet appareil à envoyer : colle-la d'abord ci-dessus.", true); return; }
+  odkMsg("Envoi de la clé vers OneDrive…");
+  try { await odSaveKey(); odkMsg("✓ Clé envoyée sur OneDrive le " + new Date().toLocaleString("fr-FR") + ". Tes autres appareils peuvent la récupérer."); }
+  catch (e) { odkMsg(odErr(e), true); }
+});
+$("kdown").addEventListener("click", async () => {
+  if (!odOn()) { odkMsg("OneDrive n'est pas connecté : va dans Ma playlist › Se connecter à OneDrive.", true); return; }
+  odkMsg("Récupération de la clé depuis OneDrive…");
+  try {
+    const r = await odLoadKey();
+    if (!r) { odkMsg("Aucune clé trouvée dans OneDrive. Envoie-la d'abord depuis l'appareil où elle est saisie.", true); return; }
+    applyKey(r.key, r.region); checkKeyFile();
+    odkMsg("✓ Clé récupérée depuis OneDrive" + (r.maj ? " (enregistrée le " + new Date(r.maj).toLocaleString("fr-FR") + ")" : "") + ", région " + (r.region || "francecentral") + ".");
+  } catch (e) { odkMsg(odErr(e), true); }
+});
 $("key").addEventListener("input", queueKeySave);
 $("region").addEventListener("change", queueKeySave);
 
