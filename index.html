@@ -581,17 +581,21 @@ $("make").addEventListener("click", async () => {
     const m = await mix(v, music, +$("mvol").value);
     prog(.62, "Encodage du MP3…");
     const blob = await toMp3(m.data, p => prog(.62 + p * .28, "Encodage du MP3…"));
-    download(blob, title + ".mp3");
-    let where = "ajouté à ta playlist";
+    const name = title + ".mp3", len = " (" + fmtLong(m.duration) + ")", cut = m.trimmed ? " Coupé en douceur à 15 min." : "";
     if (odOn()) {
       try {
         prog(.9, "Envoi vers OneDrive…");
-        const it = await odUpload(blob, title + ".mp3", p => prog(.9 + p * .1, "Envoi vers OneDrive…"));
+        const it = await odUpload(blob, name, p => prog(.9 + p * .1, "Envoi vers OneDrive…"));
         if (it) { const t = odTrack(it); t.dur = m.duration; lib.push(t); saveOrder(); renderList(); }
-        where = "enregistré dans OneDrive";
-      } catch (e) { await addTrack(blob, title, m.duration); where = "gardé sur cet appareil (envoi OneDrive impossible : " + (e.message === "login" ? "reconnecte-toi" : e.message) + ")"; }
-    } else await addTrack(blob, title, m.duration);
-    prog(1, "Terminé : « " + title + ".mp3 » (" + fmtLong(m.duration) + ") est téléchargé et " + where + "." + (m.trimmed ? " Coupé en douceur à 15 min." : ""));
+        prog(1, "Terminé : « " + name + " »" + len + " est enregistré dans OneDrive et ajouté à ta playlist." + cut);
+      } catch (e) {
+        download(blob, name); await addTrack(blob, title, m.duration);
+        prog(1, "Envoi OneDrive impossible (" + (e.message === "login" ? "reconnecte-toi dans Ma playlist" : e.message) + ") : « " + name + " » a été téléchargé sur l'appareil à la place." + cut);
+      }
+    } else {
+      download(blob, name); await addTrack(blob, title, m.duration);
+      prog(1, "Terminé : « " + name + " »" + len + " est téléchargé et ajouté à ta playlist." + cut);
+    }
   } catch (e) { status(e.message || "Une erreur est survenue.", true); }
   finally { setBusy(false); }
 });
