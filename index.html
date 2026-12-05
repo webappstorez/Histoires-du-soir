@@ -79,7 +79,7 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
 </head>
 <body>
 <header class="sky">
-  <div class="ver" id="ver">Version du 04/12/2026 à 21:35</div>
+  <div class="ver" id="ver">Version du 05/12/2026 à 20:10</div>
   <div class="moon" aria-hidden="true"></div>
   <h1>Histoires du soir</h1>
   <p>Crée une histoire audio, puis écoute ta playlist en boucle.</p>
@@ -951,6 +951,19 @@ function nextTrack(auto) {
   playAt(0);
 }
 P.addEventListener("ended", () => nextTrack(true));
+/* Robustesse en arrière-plan : lien OneDrive expiré ou coupure réseau → on récupère un nouveau lien et on reprend */
+let retryFor = null;
+P.addEventListener("error", () => {
+  const t = lib[cur]; if (!t || t.src !== "cloud" || retryFor === t.id) return;
+  retryFor = t.id; const pos = P.currentTime || 0; t.url = null;
+  cloudUrl(t).then(u => { if (lib[cur] !== t) return; P.src = u; P.currentTime = pos; P.play().catch(() => {}); }).catch(() => nextTrack(true));
+});
+P.addEventListener("loadedmetadata", () => { nearEndFor = null; });
+P.addEventListener("playing", () => { retryFor = null; });
+let nearEndFor = null;
+P.addEventListener("timeupdate", () => {
+  if (P.duration && P.duration - P.currentTime < 90 && lib[cur] && nearEndFor !== lib[cur].id) { nearEndFor = lib[cur].id; prefetchNext(); }
+});
 let seeking = false;
 function skip(sec) { if (cur < 0 || !P.duration) return; P.currentTime = Math.max(0, Math.min(P.duration - .5, P.currentTime + sec)); }
 $("seek").addEventListener("input", () => { if (!P.duration) return; seeking = true; $("plTime").textContent = fmt($("seek").value / 1000 * P.duration) + " / " + fmt(P.duration); });
