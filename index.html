@@ -72,6 +72,9 @@ li.trk.cur{border-color:var(--accent);background:light-dark(#f1ecff,#272b5c)}
 ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
 .bridge{position:fixed;inset:0;z-index:50;background:rgba(10,12,36,.85);display:grid;place-items:center;padding:20px}
 .bridge .card{max-width:460px;width:100%}
+.offbox{border-top:1px solid var(--line);padding-top:10px;display:grid;gap:10px}
+.offbox p{margin:0}
+.btn:disabled{opacity:.45}
 .odbox{border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:10px}
 .odbox p{margin:0}
 .odbox .actions .btn{flex:1 1 140px;min-height:44px}
@@ -79,7 +82,7 @@ ol{padding-left:20px;margin:6px 0 0}ol li{margin:4px 0}
 </head>
 <body>
 <header class="sky">
-  <div class="ver" id="ver">Version du 05/12/2026 à 20:10</div>
+  <div class="ver" id="ver">Version du 17/12/2026 à 19:15</div>
   <div class="moon" aria-hidden="true"></div>
   <h1>Histoires du soir</h1>
   <p>Crée une histoire audio, puis écoute ta playlist en boucle.</p>
@@ -605,7 +608,7 @@ $("make").addEventListener("click", async () => {
       try {
         prog(.9, "Envoi vers OneDrive…");
         const it = await odUpload(blob, name, p => prog(.9 + p * .1, "Envoi vers OneDrive…"));
-        if (it) { const t = odTrack(it); t.dur = m.duration; lib.push(t); saveOrder(); renderList(); }
+        if (it) { const t = odTrack(it); t.dur = m.duration; lib.push(t); saveOrder(); if (ls.get("offAuto", false)) { try { await saveOffline(t, blob); } catch (e) {} } renderList(); renderOd(); }
         prog(1, "Terminé : « " + name + " »" + len + " est enregistré dans OneDrive et ajouté à ta playlist." + cut);
       } catch (e) {
         download(blob, name); await addTrack(blob, title, m.duration);
@@ -796,20 +799,62 @@ $("kdown").addEventListener("click", async () => {
 $("key").addEventListener("input", queueKeySave);
 $("region").addEventListener("change", queueKeySave);
 
+/* ---------- Écoute hors ligne (copies des histoires OneDrive sur l'appareil) ---------- */
+const offCount = () => lib.filter(t => t.src === "cloud" && t.blob).length;
+function offlineBox() {
+  const n = lib.filter(t => t.src === "cloud").length, k = offCount();
+  return `<div class="offbox">
+    <p><b>Écoute hors ligne :</b> ${k} / ${n} histoire${n > 1 ? "s" : ""} enregistrée${k > 1 ? "s" : ""} sur cet appareil.</p>
+    <div class="actions"><button class="btn" id="offAll"${n && k < n ? "" : " disabled"}>Charger la playlist en local</button><button class="btn sec" id="offClear"${k ? "" : " disabled"}>Supprimer les copies locales</button></div>
+    <label class="row" style="font-weight:600;margin:0"><input id="offAuto" type="checkbox" style="width:22px;height:22px"${ls.get("offAuto", false) ? " checked" : ""}> Garder automatiquement la playlist à jour en local</label>
+  </div>`;
+}
+const audioBlob = (b, name) => b.type && b.type.startsWith("audio/") ? b : new Blob([b], { type: /\.(m4a|aac)$/i.test(name) ? "audio/mp4" : /\.wav$/i.test(name) ? "audio/wav" : "audio/mpeg" });
+async function saveOffline(t, blob) {
+  t.blob = audioBlob(blob, t.name + ".mp3");
+  try { await store("readwrite", s => s.put({ id: t.id, odId: t.odId, name: t.name, blob: t.blob, dur: t.dur || 0 })); } catch (e) { throw new Error("stockage de l'appareil plein ou indisponible"); }
+}
+async function makeOffline(t) {
+  const u = await cloudUrl(t);
+  const r = await fetch(u); if (!r.ok) throw new Error("téléchargement impossible (" + r.status + ")");
+  await saveOffline(t, await r.blob());
+}
+let offBusy = false;
+async function offlineAll(silent) {
+  if (offBusy) return; offBusy = true;
+  const todo = lib.filter(t => t.src === "cloud" && !t.blob); let ok = 0, ko = 0;
+  try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {}
+  for (let i = 0; i < todo.length; i++) {
+    odStatus("Chargement en local (" + (i + 1) + "/" + todo.length + ") : " + todo[i].name + "…");
+    try { await makeOffline(todo[i]); ok++; renderList(); } catch (e) { ko++; }
+  }
+  offBusy = false; renderOd(); renderList();
+  if (todo.length || !silent) odStatus(ko ? ok + " histoire(s) chargée(s) en local, " + ko + " en échec (vérifie la connexion et réessaie)." : "✓ Toute la playlist est disponible hors ligne sur cet appareil.");
+}
+async function offlineClear() {
+  const offs = lib.filter(t => t.src === "cloud" && t.blob);
+  for (const t of offs) { try { await store("readwrite", s => s.delete(t.id)); } catch (e) {} delete t.blob; }
+  if (!odOn()) { const curT = lib[cur]; lib = lib.filter(t => t.src !== "cloud"); cur = curT ? lib.indexOf(curT) : -1; }
+  renderOd(); renderList(); updBar(); odStatus("Copies locales supprimées. Les histoires restent dans OneDrive.");
+}
+
 function renderOd() {
   const on = odOn();
   $("od").innerHTML = on
     ? `<p><b>Connecté à OneDrive.</b> Tes histoires sont dans le dossier OneDrive › Applications › Histoires du soir, disponibles sur tous tes appareils.</p>
        <div class="actions"><button class="btn sec" id="odRefresh">Actualiser</button><button class="btn sec" id="odOut">Se déconnecter</button></div>
-       ${isPWA() ? "" : `<div class="actions"><button class="btn sec" id="odCopy">Copier le code pour l'appli de l'écran d'accueil</button></div>`}`
+       ${isPWA() ? "" : `<div class="actions"><button class="btn sec" id="odCopy">Copier le code pour l'appli de l'écran d'accueil</button></div>`}
+       ${offlineBox()}`
     : isPWA()
     ? `<p>Connecte OneDrive pour retrouver tes histoires sur tous tes appareils. Depuis l'écran d'accueil, la connexion se fait en deux temps : connecte-toi dans la fenêtre qui s'ouvre, copie le code, puis colle-le ici.</p>
        <div class="actions"><button class="btn" id="odIn">1. Se connecter à OneDrive</button><button class="btn sec" id="odPaste">2. Coller le code de connexion</button></div>
        <input id="odCode" type="text" placeholder="Ou colle le code ici à la main" autocomplete="off" style="display:none">`
     : `<p>Connecte OneDrive pour retrouver tes histoires sur tous tes appareils, sans les stocker sur le téléphone.</p>
-       <div class="actions"><button class="btn" id="odIn">Se connecter à OneDrive</button></div>`;
+       <div class="actions"><button class="btn" id="odIn">Se connecter à OneDrive</button></div>
+       ${offCount() ? `<p class="note" style="margin:0">${offCount()} histoire${offCount() > 1 ? "s" : ""} OneDrive disponible${offCount() > 1 ? "s" : ""} hors ligne sur cet appareil.</p>` : ""}`;
   $("filesLbl").textContent = on ? "+ Envoyer des MP3 vers OneDrive" : "+ Ajouter des MP3 de l'appareil";
 }
+$("od").addEventListener("change", e => { if (e.target.id === "offAuto") { ls.set("offAuto", e.target.checked); if (e.target.checked) offlineAll(true); } });
 $("od").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.id === "odIn") {
@@ -824,28 +869,41 @@ $("od").addEventListener("click", e => {
   }
   if (b.id === "odRefresh") loadLib();
   if (b.id === "odCopy") copyBridge().then(() => odStatus("✓ Code copié. Ouvre l'appli depuis l'écran d'accueil, va dans Ma playlist et touche « 2. Coller le code de connexion »."), e => odStatus("Copie impossible (" + (e.message === "login" ? "session expirée" : e.message) + ") : touche Se déconnecter puis reconnecte-toi, et réessaie."));
+  if (b.id === "offAll") offlineAll(false);
+  if (b.id === "offClear") { if (confirm("Supprimer les copies locales ? Les histoires restent dans OneDrive.")) offlineClear(); }
   if (b.id === "odOut") {
-    if (!confirm("Se déconnecter de OneDrive sur cet appareil ? Tes histoires restent dans OneDrive.")) return;
+    if (!confirm("Se déconnecter de OneDrive sur cet appareil ? Tes histoires restent dans OneDrive, et celles chargées en local restent écoutables hors ligne.")) return;
     ls.set("msrt", ""); msTok = null;
-    const curT = lib[cur]; if (curT && curT.src === "cloud") { P.pause(); P.removeAttribute("src"); cur = -1; }
-    lib = lib.filter(t => t.src !== "cloud"); if (cur >= 0) cur = lib.indexOf(curT);
+    const curT = lib[cur]; if (curT && curT.src === "cloud" && !curT.blob) { P.pause(); P.removeAttribute("src"); cur = -1; }
+    lib = lib.filter(t => t.src !== "cloud" || t.blob); cur = curT ? lib.indexOf(curT) : -1;
     renderOd(); renderList(); updBar(); odStatus("Déconnecté de OneDrive.");
   }
 });
 
 /* ---------- Chargement de la playlist ---------- */
 async function loadLib() {
-  let local = [], cloud = [];
-  try { local = (await store("readonly", s => s.getAll()) || []).map(t => ({ ...t, src: "local" })); } catch (e) {}
+  let recs = [], cloud = [], cloudOk = false;
+  try { recs = await store("readonly", s => s.getAll()) || []; } catch (e) {}
+  const local = recs.filter(r => !r.odId).map(t => ({ ...t, src: "local" }));
+  const offs = new Map(recs.filter(r => r.odId).map(r => [r.odId, r]));
   if (odOn()) {
-    odStatus("Chargement des histoires OneDrive…");
-    try { cloud = await odList(); odStatus(""); odSyncKey(); }
-    catch (e) { odStatus(e.message === "login" ? "Session OneDrive expirée : touche « Se connecter à OneDrive »." : "OneDrive indisponible pour l'instant (" + e.message + ")."); }
+    if (navigator.onLine === false) odStatus("Hors ligne : seules les histoires chargées en local sont disponibles.");
+    else {
+      odStatus("Chargement des histoires OneDrive…");
+      try { cloud = await odList(); cloudOk = true; odStatus(""); odSyncKey(); }
+      catch (e) { odStatus(e.message === "login" ? "Session OneDrive expirée : touche « Se connecter à OneDrive ». Les histoires chargées en local restent écoutables." : "OneDrive inaccessible : seules les histoires chargées en local sont disponibles."); }
+    }
+  }
+  for (const t of cloud) { const r = offs.get(t.odId); if (r) { t.blob = r.blob; if (!t.dur) t.dur = r.dur; offs.delete(t.odId); } }
+  for (const r of offs.values()) {
+    if (cloudOk) { try { await store("readwrite", s => s.delete(r.id)); } catch (e) {} }
+    else cloud.push({ id: r.id, odId: r.odId, src: "cloud", name: r.name, dur: r.dur, blob: r.blob });
   }
   const ord = ls.get("ordre", []), all = cloud.concat(local), curId = lib[cur] && lib[cur].id;
   all.sort((a, b) => { const x = ord.indexOf(a.id), y = ord.indexOf(b.id); return (x < 0 ? 1e9 : x) - (y < 0 ? 1e9 : y); });
   lib = all; cur = curId ? lib.findIndex(t => t.id === curId) : -1; libLoadedAt = Date.now();
   renderOd(); renderList(); updBar();
+  if (cloudOk && ls.get("offAuto", false)) offlineAll(true);
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && odOn() && P.paused && Date.now() - libLoadedAt > 30 * 60000) loadLib(); });
 function fileDur(file) {
@@ -872,7 +930,8 @@ $("files").addEventListener("change", async e => {
 });
 function renderList() {
   $("list").innerHTML = lib.length ? lib.map((t, i) => `<li class="trk${i === cur ? " cur" : ""}">
-    <button class="tname" data-a="play" data-i="${i}">${i === cur && !P.paused ? "♪ " : ""}${esc(t.name)}<small>${t.dur ? fmt(t.dur) + " · " : ""}${t.src === "cloud" ? "OneDrive" : "Sur cet appareil"}</small></button>
+    <button class="tname" data-a="play" data-i="${i}">${i === cur && !P.paused ? "♪ " : ""}${esc(t.name)}<small>${t.dur ? fmt(t.dur) + " · " : ""}${t.src === "cloud" ? (t.blob ? "OneDrive · ✓ hors ligne" : "OneDrive") : "Sur cet appareil"}</small></button>
+    ${t.src === "cloud" && !t.blob && odOn() ? `<button class="ic" data-a="off" data-i="${i}" aria-label="Charger en local pour le hors ligne">⤓</button>` : ""}
     <button class="ic" data-a="up" data-i="${i}" aria-label="Monter" ${i === 0 ? "disabled" : ""}>▲</button>
     <button class="ic" data-a="down" data-i="${i}" aria-label="Descendre" ${i === lib.length - 1 ? "disabled" : ""}>▼</button>
     <button class="ic" data-a="del" data-i="${i}" aria-label="Supprimer">✕</button></li>`).join("")
@@ -886,15 +945,21 @@ $("list").addEventListener("click", async e => {
     const curId = lib[cur] && lib[cur].id; [lib[i], lib[j]] = [lib[j], lib[i]];
     cur = lib.findIndex(t => t.id === curId); saveOrder(); renderList();
   }
+  if (a === "off") {
+    const t = lib[i]; odStatus("Chargement en local : " + t.name + "…");
+    try { await makeOffline(t); odStatus("✓ « " + t.name + " » est disponible hors ligne."); } catch (err) { odStatus("Chargement impossible : " + (err.message === "login" ? "reconnecte-toi à OneDrive." : err.message)); }
+    renderOd(); renderList(); return;
+  }
   if (a === "del") {
-    const t = lib[i], cloud = t.src === "cloud";
-    if (!confirm(cloud ? "Supprimer « " + t.name + " » de OneDrive ? Elle disparaîtra de tous tes appareils." : "Supprimer « " + t.name + " » de cet appareil ?")) return;
+    const t = lib[i], cloud = t.src === "cloud" && odOn();
+    if (!confirm(cloud ? "Supprimer « " + t.name + " » de OneDrive ? Elle disparaîtra de tous tes appareils." : t.src === "cloud" ? "Supprimer la copie locale de « " + t.name + " » ? Elle reste dans OneDrive." : "Supprimer « " + t.name + " » de cet appareil ?")) return;
     if (cloud) { try { await graph("/me/drive/items/" + t.odId, { method: "DELETE" }); } catch (err) { odStatus("Suppression impossible : " + (err.message === "login" ? "reconnecte-toi à OneDrive." : err.message)); return; } }
     const k = lib.indexOf(t);
     if (k === cur) { P.pause(); P.removeAttribute("src"); cur = -1; updBar(); }
     else if (k < cur) cur--;
     lib.splice(k, 1); saveOrder(); renderList();
-    if (!cloud) { try { await store("readwrite", s => s.delete(t.id)); } catch (err) {} }
+    if (!cloud || t.blob) { try { await store("readwrite", s => s.delete(t.id)); } catch (err) {} }
+    renderOd();
   }
 });
 
@@ -925,17 +990,18 @@ function stopAll(msg) {
 }
 function prefetchNext() {
   if (lib.length < 2) return; const t = lib[(cur + 1) % lib.length];
-  if (t && t.src === "cloud" && !(t.url && Date.now() < t.urlExp - 20 * 60000)) { t.url = null; cloudUrl(t).catch(() => {}); }
+  if (t && t.src === "cloud" && !t.blob && !(t.url && Date.now() < t.urlExp - 20 * 60000)) { t.url = null; cloudUrl(t).catch(() => {}); }
 }
 function playAt(i) {
   if (!lib.length) return;
   cur = i; const t = lib[i];
   if (curUrl) { URL.revokeObjectURL(curUrl); curUrl = null; }
   const go = src => { P.src = src; P.play().catch(() => updBar("Touche ▶ pour lancer la lecture.")); prefetchNext(); };
-  if (t.src === "cloud") {
+  if (t.blob) { curUrl = URL.createObjectURL(t.blob); go(curUrl); }
+  else if (t.src === "cloud") {
     if (t.url && Date.now() < t.urlExp) go(t.url);
     else { P.pause(); cloudUrl(t).then(u => { if (lib[cur] === t) go(u); }).catch(e => updBar(e.message === "login" ? "Reconnecte-toi à OneDrive dans Ma playlist." : "Lecture impossible : " + e.message)); }
-  } else { curUrl = URL.createObjectURL(t.blob); go(curUrl); }
+  }
   if ("mediaSession" in navigator) {
     try { navigator.mediaSession.metadata = new MediaMetadata({ title: t.name, artist: "Histoires du soir", album: "Ma playlist" }); } catch (e) {}
   }
@@ -1013,6 +1079,8 @@ if ("mediaSession" in navigator) {
 setInterval(() => { if (mode === "timer" && deadline && !P.paused) updMode(); }, 1000);
 
 /* ---------- Démarrage ---------- */
+if ("serviceWorker" in navigator && location.protocol === "https:") { navigator.serviceWorker.register("sw.js").catch(() => {}); }
+window.addEventListener("online", () => { if (odOn()) loadLib(); });
 checkKeyFile();
 renderMusic(); showVals(); updDur(); renderModes(); showView(ls.get("view", "creer")); renderOd(); msHandleRedirect().finally(() => loadLib());
 }
